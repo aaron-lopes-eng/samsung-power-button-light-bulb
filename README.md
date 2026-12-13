@@ -20,16 +20,40 @@ A minimal, zero-UI Android app for **Samsung Galaxy** phones (tested target: **G
 
 Elgin Smart bulbs are Tuya devices. Once you extract the 16-character `localKey`, the app talks straight to the bulb over LAN forever—no cloud renewal needed.
 
-1. Pair your Elgin bulb in the **Smart Life** (or **Tuya Smart**) app. *(If it's already in the Elgin Smart app, you can pair it in Smart Life so Tuya IoT Platform can read its key.)*
-2. Create a free developer account at [iot.tuya.com](https://iot.tuya.com) → **Cloud → Development → Create Cloud Project** (choose **Smart Home** and the data center matching your region, e.g., **Western America** for Brazil).
-3. Link your **Smart Life** account under **Devices → Link App Account** (scan the QR code in Smart Life).
-4. On your PC, install [TinyTuya](https://github.com/jasonacox/tinytuya) and run the wizard:
+First, make sure your Elgin bulb is paired in the **Smart Life** app (if it's currently only in the Elgin Smart app, re-pair it in Smart Life).
+
+### Option A (Recommended — No Developer Account Needed): Smart Life QR Login
+Uses Tuya's official `tuya-device-sharing-sdk` (the same QR-code login used by Home Assistant) via [tuya-local-key](https://github.com/vineetchoudhary/tuya-local-key):
+
+1. In the **Smart Life** app, find your **User Code**: **Me → ⚙ (Settings) → Account and Security → User Code**.
+2. Run **tuya-local-key** on your PC (either via Docker or Python):
+   - **With Docker:**
+     ```bash
+     docker run --rm -p 8000:8000 ghcr.io/vineetchoudhary/tuya-local-key:latest
+     ```
+     Then open [http://localhost:8000](http://localhost:8000).
+   - **Or with Python (no Docker):**
+     ```bash
+     git clone https://github.com/vineetchoudhary/tuya-local-key.git
+     cd tuya-local-key
+     pip install tuya-device-sharing-sdk "qrcode[pil]" cryptography tinytuya
+     python tuya_devices.py
+     ```
+3. Enter your Smart Life **User Code**, scan the generated QR code in **Smart Life** (**+** → **Scan** → **Confirm login**), and copy your bulb's 16-character **`local_key`** and **`id`**.
+
+### Option B: Tuya Developer Platform (`developer.tuya.com`)
+*(Note: the old `iot.tuya.com` domain is retired and times out — use `developer.tuya.com` instead.)*
+
+1. Create a free developer account at [developer.tuya.com](https://developer.tuya.com) → **Cloud → Development → Create Cloud Project** (choose **Smart Home** and the data center matching your region, e.g., **Western America** for Brazil).
+2. Link your **Smart Life** account under **Devices → Link App Account** (scan the QR code in Smart Life).
+3. On your PC, install [TinyTuya](https://github.com/jasonacox/tinytuya) and run the wizard:
    ```bash
    pip install tinytuya
    python -m tinytuya wizard
    ```
-5. Copy the bulb's **`local_key`** (16 characters) from the generated `devices.json`.
-6. *(Recommended)* Set a **DHCP static IP reservation** for your bulb in your Wi-Fi router so its LAN IP never changes.
+4. Copy the bulb's **`local_key`** (16 characters) from the generated `devices.json`.
+
+*(Recommended)* Set a **DHCP static IP reservation** for your bulb in your Wi-Fi router so its LAN IP never changes.
 
 ---
 
