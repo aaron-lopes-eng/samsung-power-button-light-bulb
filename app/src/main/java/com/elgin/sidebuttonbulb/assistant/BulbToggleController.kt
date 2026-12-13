@@ -21,12 +21,12 @@ import java.util.concurrent.atomic.AtomicBoolean
 
 object BulbToggleController {
     private const val TAG = "BulbToggleController"
-    private const val WAKE_LOCK_TIMEOUT_MS = 5_000L
-    private const val OPERATION_TIMEOUT_MS = 4_500L
+    private const val WAKE_LOCK_TIMEOUT_MS = 7_000L
+    private const val OPERATION_TIMEOUT_MS = 6_500L
 
     val appScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val inFlight = AtomicBoolean(false)
-    private val client = TuyaLocalClient(connectTimeoutMs = 2000, readTimeoutMs = 2000)
+    private val client = TuyaLocalClient(connectTimeoutMs = 3000, readTimeoutMs = 3000)
 
     suspend fun toggleConfiguredBulb(context: Context, triggerSource: String): Result<ToggleResult> {
         val appContext = context.applicationContext

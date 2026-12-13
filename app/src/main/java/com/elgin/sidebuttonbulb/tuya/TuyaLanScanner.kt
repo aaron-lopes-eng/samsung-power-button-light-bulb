@@ -58,13 +58,13 @@ object TuyaLanScanner {
         val prefix = "${parts[0]}.${parts[1]}.${parts[2]}."
         val myLastOctet = parts[3].toIntOrNull() ?: -1
 
-        val semaphore = Semaphore(64)
+        val semaphore = Semaphore(128)
         (1..254).map { host ->
             async(Dispatchers.IO) {
                 if (host == myLastOctet) return@async
                 val ip = "$prefix$host"
                 semaphore.withPermit {
-                    if (isTcpPortOpen(ip, 6668, timeoutMs = 450)) {
+                    if (isTcpPortOpen(ip, 6668, timeoutMs = 1600)) {
                         // Only insert TCP candidate if UDP hasn't already filled full metadata
                         byIp.putIfAbsent(
                             ip,

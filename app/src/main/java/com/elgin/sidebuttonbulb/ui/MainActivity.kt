@@ -1,13 +1,18 @@
 package com.elgin.sidebuttonbulb.ui
 
+import android.Manifest
 import android.app.role.RoleManager
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.wifi.WifiManager
+import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
 import android.widget.ArrayAdapter
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.content.ContextCompat
 import androidx.core.view.isVisible
 import androidx.lifecycle.lifecycleScope
 import com.elgin.sidebuttonbulb.R
@@ -29,7 +34,22 @@ class MainActivity : AppCompatActivity() {
 
     private lateinit var binding: ActivityMainBinding
     private lateinit var store: BulbConfigStore
-    private val tuyaClient = TuyaLocalClient(connectTimeoutMs = 2500, readTimeoutMs = 2500)
+    private val tuyaClient = TuyaLocalClient(connectTimeoutMs = 3000, readTimeoutMs = 3000)
+    private var pendingLanAction: (() -> Unit)? = null
+
+    private val requestLocalNetworkPermission = registerForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        val action = pendingLanAction
+        pendingLanAction = null
+        if (granted) {
+            action?.invoke()
+        } else {
+            binding.textStatusOutput.text =
+                "Local Network permission denied. Android 17 blocks local Wi-Fi (192.168.x.x) scanning and bulb control until Local Network access is allowed in App Settings."
+            showSnack("Allow Local Network permission to scan and control your bulb")
+        }
+    }
 
     private val protocolOptions = listOf(
         "Auto (3.5 → 3.4 → 3.3)" to TuyaProtocolVersion.AUTO,
@@ -47,6 +67,10 @@ class MainActivity : AppCompatActivity() {
         setupProtocolDropdown()
         loadSettingsIntoForm()
         bindActions()
+
+        if (!hasLocalNetworkPermission()) {
+            requestLocalNetworkPermission.launch(Manifest.permission.ACCESS_LOCAL_NETWORK)
+        }
     }
 
     override fun onResume() {
@@ -96,7 +120,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         binding.btnScanLan.setOnClickListener {
-            scanLanForBulbs()
+            withLocalNetworkPermission { scanLanForBulbs() }
         }
 
         binding.btnSave.setOnClickListener {
@@ -107,48 +131,73 @@ class MainActivity : AppCompatActivity() {
         }
 
         binding.btnTestToggle.setOnClickListener {
-            val settings = saveForm() ?: return@setOnClickListener
-            runTestAction("Toggling bulb...") {
-                BulbToggleController.toggleConfiguredBulb(applicationContext, "Manual Test")
-                    .map { res ->
-                        val from = if (res.previousState) "ON" else "OFF"
-                        val to = if (res.newState) "ON" else "OFF"
-                        "Toggled $from → $to in ${res.elapsedMs} ms (v${res.protocolVersion.wireString}, DP ${res.dpId})"
-                    }
-                    .getOrThrow()
+            withLocalNetworkPermission {
+                if (saveForm() == null) return@withLocalNetworkPermission
+                runTestAction("Toggling bulb...") {
+                    BulbToggleController.toggleConfiguredBulb(applicationContext, "Manual Test")
+                        .map { res ->
+                            val from = if (res.previousState) "ON" else "OFF"
+                            val to = if (res.newState) "ON" else "OFF"
+                            "Toggled $from → $to in ${res.elapsedMs} ms (v${res.protocolVersion.wireString}, DP ${res.dpId})"
+                        }
+                        .getOrThrow()
+                }
             }
         }
 
         binding.btnTestOn.setOnClickListener {
-            val settings = saveForm() ?: return@setOnClickListener
-            runTestAction("Turning ON...") {
-                val res = tuyaClient.setPower(settings.toTuyaConfig(preferCachedVersion = false), true)
-                store.recordLastWorkingVersion(res.protocolVersion)
-                "Turned ON in ${res.elapsedMs} ms (v${res.protocolVersion.wireString}, DP ${res.dpId})"
+            withLocalNetworkPermission {
+                val settings = saveForm() ?: return@withLocalNetworkPermission
+                runTestAction("Turning ON...") {
+                    val res = tuyaClient.setPower(settings.toTuyaConfig(preferCachedVersion = false), true)
+                    store.recordLastWorkingVersion(res.protocolVersion)
+                    "Turned ON in ${res.elapsedMs} ms (v${res.protocolVersion.wireString}, DP ${res.dpId})"
+                }
             }
         }
 
         binding.btnTestOff.setOnClickListener {
-            val settings = saveForm() ?: return@setOnClickListener
-            runTestAction("Turning OFF...") {
-                val res = tuyaClient.setPower(settings.toTuyaConfig(preferCachedVersion = false), false)
-                store.recordLastWorkingVersion(res.protocolVersion)
-                "Turned OFF in ${res.elapsedMs} ms (v${res.protocolVersion.wireString}, DP ${res.dpId})"
+            withLocalNetworkPermission {
+                val settings = saveForm() ?: return@withLocalNetworkPermission
+                runTestAction("Turning OFF...") {
+                    val res = tuyaClient.setPower(settings.toTuyaConfig(preferCachedVersion = false), false)
+                    store.recordLastWorkingVersion(res.protocolVersion)
+                    "Turned OFF in ${res.elapsedMs} ms (v${res.protocolVersion.wireString}, DP ${res.dpId})"
+                }
             }
         }
 
         binding.btnReadStatus.setOnClickListener {
-            val settings = saveForm() ?: return@setOnClickListener
-            runTestAction("Reading bulb status...") {
-                val status = tuyaClient.queryStatus(settings.toTuyaConfig(preferCachedVersion = false))
-                store.recordLastWorkingVersion(status.protocolVersion)
-                val powerLabel = when (status.isOn) {
-                    true -> "ON"
-                    false -> "OFF"
-                    null -> "Unknown"
+            withLocalNetworkPermission {
+                val settings = saveForm() ?: return@withLocalNetworkPermission
+                runTestAction("Reading bulb status...") {
+                    val status = tuyaClient.queryStatus(settings.toTuyaConfig(preferCachedVersion = false))
+                    store.recordLastWorkingVersion(status.protocolVersion)
+                    val powerLabel = when (status.isOn) {
+                        true -> "ON"
+                        false -> "OFF"
+                        null -> "Unknown"
+                    }
+                    "Power: $powerLabel (DP ${status.detectedSwitchDpId ?: "?"}) • v${status.protocolVersion.wireString} • ${status.elapsedMs} ms\nAll DPs: ${status.dps}"
                 }
-                "Power: $powerLabel (DP ${status.detectedSwitchDpId ?: "?"}) • v${status.protocolVersion.wireString} • ${status.elapsedMs} ms\nAll DPs: ${status.dps}"
             }
+        }
+    }
+
+    private fun hasLocalNetworkPermission(): Boolean {
+        if (Build.VERSION.SDK_INT < 37) return true
+        return ContextCompat.checkSelfPermission(
+            this,
+            Manifest.permission.ACCESS_LOCAL_NETWORK
+        ) == PackageManager.PERMISSION_GRANTED
+    }
+
+    private fun withLocalNetworkPermission(action: () -> Unit) {
+        if (hasLocalNetworkPermission()) {
+            action()
+        } else {
+            pendingLanAction = action
+            requestLocalNetworkPermission.launch(Manifest.permission.ACCESS_LOCAL_NETWORK)
         }
     }
 
