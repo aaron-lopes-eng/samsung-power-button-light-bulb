@@ -1,4 +1,4 @@
-package com.elgin.sidebuttonbulb.assistant
+package com.aaronlopes.sidebuttonbulb.assistant
 
 import android.content.Context
 import android.content.Intent

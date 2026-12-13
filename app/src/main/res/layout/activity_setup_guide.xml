@@ -282,7 +282,7 @@
                         android:layout_height="wrap_content"
                         android:layout_marginTop="6dp"
                         android:lineSpacingExtra="3dp"
-                        android:text="• Tap Open Digital Assistant Settings below and select Side Button Bulb.\n• Open Samsung Settings → Advanced features → Side button → Long press → Digital assistant.\n• Lock your phone (even with screen off) and long-press the Side button: you'll feel a subtle haptic click and your bulb toggles instantly with zero UI flash.\n\nBonus: You can also add the Elgin Bulb Quick Settings tile to your notification shade!"
+                        android:text="• Tap Open Digital Assistant Settings below and select Side Button Bulb.\n• On Samsung Galaxy: Settings → Advanced features → Side button → Long press → Digital assistant.\n• Lock your phone (even with screen off) and long-press the Side button: you'll feel a subtle haptic click and your bulb toggles instantly with zero UI flash.\n\nBonus: You can also add the Smart Bulb Quick Settings tile to your notification shade!"
                         android:textAppearance="?attr/textAppearanceBodySmall" />
 
                     <com.google.android.material.button.MaterialButton

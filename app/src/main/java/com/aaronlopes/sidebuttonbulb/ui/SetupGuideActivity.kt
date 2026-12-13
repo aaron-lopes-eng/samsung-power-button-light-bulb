@@ -1,4 +1,4 @@
-package com.elgin.sidebuttonbulb.ui
+package com.aaronlopes.sidebuttonbulb.ui
 
 import android.Manifest
 import android.app.role.RoleManager
@@ -11,9 +11,9 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import androidx.core.view.isVisible
-import com.elgin.sidebuttonbulb.R
-import com.elgin.sidebuttonbulb.data.BulbConfigStore
-import com.elgin.sidebuttonbulb.databinding.ActivitySetupGuideBinding
+import com.aaronlopes.sidebuttonbulb.R
+import com.aaronlopes.sidebuttonbulb.data.BulbConfigStore
+import com.aaronlopes.sidebuttonbulb.databinding.ActivitySetupGuideBinding
 
 class SetupGuideActivity : AppCompatActivity() {
 

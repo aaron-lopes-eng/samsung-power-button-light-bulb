@@ -1,4 +1,4 @@
-package com.elgin.sidebuttonbulb.ui
+package com.aaronlopes.sidebuttonbulb.ui
 
 import android.Manifest
 import android.app.role.RoleManager
@@ -27,17 +27,17 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import androidx.core.view.isVisible
 import androidx.lifecycle.lifecycleScope
-import com.elgin.sidebuttonbulb.R
-import com.elgin.sidebuttonbulb.assistant.BulbToggleController
-import com.elgin.sidebuttonbulb.data.AppSettings
-import com.elgin.sidebuttonbulb.data.BulbConfigStore
-import com.elgin.sidebuttonbulb.databinding.ActivityMainBinding
-import com.elgin.sidebuttonbulb.tuya.CloudDevice
-import com.elgin.sidebuttonbulb.tuya.DiscoveredBulb
-import com.elgin.sidebuttonbulb.tuya.TuyaCloudKeyFetcher
-import com.elgin.sidebuttonbulb.tuya.TuyaLanScanner
-import com.elgin.sidebuttonbulb.tuya.TuyaLocalClient
-import com.elgin.sidebuttonbulb.tuya.TuyaProtocolVersion
+import com.aaronlopes.sidebuttonbulb.R
+import com.aaronlopes.sidebuttonbulb.assistant.BulbToggleController
+import com.aaronlopes.sidebuttonbulb.data.AppSettings
+import com.aaronlopes.sidebuttonbulb.data.BulbConfigStore
+import com.aaronlopes.sidebuttonbulb.databinding.ActivityMainBinding
+import com.aaronlopes.sidebuttonbulb.tuya.CloudDevice
+import com.aaronlopes.sidebuttonbulb.tuya.DiscoveredBulb
+import com.aaronlopes.sidebuttonbulb.tuya.TuyaCloudKeyFetcher
+import com.aaronlopes.sidebuttonbulb.tuya.TuyaLanScanner
+import com.aaronlopes.sidebuttonbulb.tuya.TuyaLocalClient
+import com.aaronlopes.sidebuttonbulb.tuya.TuyaProtocolVersion
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.google.android.material.snackbar.Snackbar
 import com.google.zxing.BarcodeFormat

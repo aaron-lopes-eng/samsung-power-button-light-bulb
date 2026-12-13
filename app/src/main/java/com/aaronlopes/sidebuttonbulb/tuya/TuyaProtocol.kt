@@ -1,4 +1,4 @@
-package com.elgin.sidebuttonbulb.tuya
+package com.aaronlopes.sidebuttonbulb.tuya
 
 import java.io.DataInputStream
 import java.io.EOFException

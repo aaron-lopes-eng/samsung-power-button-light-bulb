@@ -1,4 +1,4 @@
-package com.elgin.sidebuttonbulb.tuya
+package com.aaronlopes.sidebuttonbulb.tuya
 
 import org.junit.Assert.assertEquals
 import org.junit.Test

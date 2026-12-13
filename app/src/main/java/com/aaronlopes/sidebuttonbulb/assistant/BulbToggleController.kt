@@ -1,14 +1,14 @@
-package com.elgin.sidebuttonbulb.assistant
+package com.aaronlopes.sidebuttonbulb.assistant
 
 import android.content.Context
 import android.os.PowerManager
 import android.os.VibrationEffect
 import android.os.VibratorManager
 import android.util.Log
-import com.elgin.sidebuttonbulb.data.BulbConfigStore
-import com.elgin.sidebuttonbulb.tuya.ToggleResult
-import com.elgin.sidebuttonbulb.tuya.TuyaLocalClient
-import com.elgin.sidebuttonbulb.tuya.TuyaProtocolVersion
+import com.aaronlopes.sidebuttonbulb.data.BulbConfigStore
+import com.aaronlopes.sidebuttonbulb.tuya.ToggleResult
+import com.aaronlopes.sidebuttonbulb.tuya.TuyaLocalClient
+import com.aaronlopes.sidebuttonbulb.tuya.TuyaProtocolVersion
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob

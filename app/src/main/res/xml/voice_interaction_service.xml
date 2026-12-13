@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <voice-interaction-service xmlns:android="http://schemas.android.com/apk/res/android"
-    android:recognitionService="com.elgin.sidebuttonbulb.assistant.NoOpRecognitionService"
-    android:sessionService="com.elgin.sidebuttonbulb.assistant.BulbVoiceInteractionSessionService"
-    android:settingsActivity="com.elgin.sidebuttonbulb.ui.MainActivity"
+    android:recognitionService="com.aaronlopes.sidebuttonbulb.assistant.NoOpRecognitionService"
+    android:sessionService="com.aaronlopes.sidebuttonbulb.assistant.BulbVoiceInteractionSessionService"
+    android:settingsActivity="com.aaronlopes.sidebuttonbulb.ui.MainActivity"
     android:supportsAssist="true"
     android:supportsLaunchVoiceAssistFromKeyguard="true"
     android:supportsLocalInteraction="false" />

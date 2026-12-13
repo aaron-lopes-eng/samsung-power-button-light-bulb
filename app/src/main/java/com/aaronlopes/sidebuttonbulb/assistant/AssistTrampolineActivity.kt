@@ -1,4 +1,4 @@
-package com.elgin.sidebuttonbulb.assistant
+package com.aaronlopes.sidebuttonbulb.assistant
 
 import android.app.Activity
 import android.os.Build

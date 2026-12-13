@@ -1,8 +1,8 @@
-package com.elgin.sidebuttonbulb.assistant
+package com.aaronlopes.sidebuttonbulb.assistant
 
 import android.service.quicksettings.Tile
 import android.service.quicksettings.TileService
-import com.elgin.sidebuttonbulb.data.BulbConfigStore
+import com.aaronlopes.sidebuttonbulb.data.BulbConfigStore
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext

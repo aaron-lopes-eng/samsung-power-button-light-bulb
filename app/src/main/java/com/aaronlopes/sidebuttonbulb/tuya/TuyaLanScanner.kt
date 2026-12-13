@@ -1,4 +1,4 @@
-package com.elgin.sidebuttonbulb.tuya
+package com.aaronlopes.sidebuttonbulb.tuya
 
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async

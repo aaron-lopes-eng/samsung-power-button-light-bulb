@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Side Button Bulb</string>
-    <string name="tile_label">Elgin Bulb</string>
+    <string name="tile_label">Smart Bulb</string>
     <string name="assistant_status_active">Default Digital Assistant: Active ✓</string>
     <string name="assistant_status_inactive">Default Digital Assistant: Not Active</string>
     <string name="samsung_steps">1. Tap "Set as Default Assistant" and choose Side Button Bulb.\n2. Open Settings → Advanced features → Side button → Long press → Digital assistant.\n3. Lock your phone and long-press the Side button to toggle your bulb instantly.</string>
