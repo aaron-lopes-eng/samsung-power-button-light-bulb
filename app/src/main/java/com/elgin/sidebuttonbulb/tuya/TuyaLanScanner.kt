@@ -4,6 +4,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.net.DatagramPacket
@@ -12,6 +14,7 @@ import java.net.Inet4Address
 import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.net.NetworkInterface
+import java.net.Socket
 import java.net.SocketTimeoutException
 import java.util.concurrent.ConcurrentHashMap
 
@@ -20,35 +23,79 @@ data class DiscoveredBulb(
     val deviceId: String,
     val version: TuyaProtocolVersion,
     val rawVersion: String,
-    val productKey: String
+    val productKey: String,
+    val source: String = "UDP"
 )
 
 /**
- * Listens for Tuya local LAN UDP discovery broadcasts on ports 6666 (v3.1),
- * 6667 (v3.3/v3.4), and 7000 (v3.5) and sends a v3.5 REQ_DEVINFO broadcast.
+ * Discovers Tuya / Elgin smart bulbs on the local LAN using:
+ * 1. UDP broadcasts on ports 6666 (v3.1), 6667 (v3.3/3.4/3.5), and 7000 (v3.5 REQ_DEVINFO).
+ * 2. Fast parallel TCP port 6668 /24 subnet scan as a fallback (crucial on Android when
+ *    Smart Life or Elgin Smart is already holding UDP port 6667 under another app UID).
  */
 object TuyaLanScanner {
 
-    suspend fun scan(durationMs: Long = 4500L): List<DiscoveredBulb> = withContext(Dispatchers.IO) {
-        val found = ConcurrentHashMap<String, DiscoveredBulb>()
+    suspend fun scan(durationMs: Long = 6500L): List<DiscoveredBulb> = withContext(Dispatchers.IO) {
+        val byIp = ConcurrentHashMap<String, DiscoveredBulb>()
         val deadline = System.currentTimeMillis() + durationMs
 
         coroutineScope {
-            val jobs = listOf(
-                async { listenPort(6666, deadline, found) },
-                async { listenPort(6667, deadline, found) },
-                async { listenAndProbePort7000(deadline, found) }
-            )
-            jobs.awaitAll()
+            val udp6666 = async { listenPort(6666, deadline, byIp) }
+            val udp6667 = async { listenPort(6667, deadline, byIp) }
+            val udp7000 = async { listenAndProbePort7000(deadline, byIp) }
+            val tcp6668 = async { scanSubnetTcp6668(byIp) }
+
+            awaitAll(udp6666, udp6667, udp7000, tcp6668)
         }
 
-        found.values.sortedBy { it.ip }
+        byIp.values.sortedBy { it.ip }
+    }
+
+    private suspend fun scanSubnetTcp6668(byIp: ConcurrentHashMap<String, DiscoveredBulb>) = coroutineScope {
+        val localIp = findLocalIpv4Address() ?: return@coroutineScope
+        val parts = localIp.split(".")
+        if (parts.size != 4) return@coroutineScope
+        val prefix = "${parts[0]}.${parts[1]}.${parts[2]}."
+        val myLastOctet = parts[3].toIntOrNull() ?: -1
+
+        val semaphore = Semaphore(64)
+        (1..254).map { host ->
+            async(Dispatchers.IO) {
+                if (host == myLastOctet) return@async
+                val ip = "$prefix$host"
+                semaphore.withPermit {
+                    if (isTcpPortOpen(ip, 6668, timeoutMs = 450)) {
+                        // Only insert TCP candidate if UDP hasn't already filled full metadata
+                        byIp.putIfAbsent(
+                            ip,
+                            DiscoveredBulb(
+                                ip = ip,
+                                deviceId = "",
+                                version = TuyaProtocolVersion.AUTO,
+                                rawVersion = "auto",
+                                productKey = "",
+                                source = "TCP:6668"
+                            )
+                        )
+                    }
+                }
+            }
+        }.awaitAll()
+    }
+
+    private fun isTcpPortOpen(ip: String, port: Int, timeoutMs: Int): Boolean {
+        return runCatching {
+            Socket().use { sock ->
+                sock.connect(InetSocketAddress(ip, port), timeoutMs)
+            }
+            true
+        }.getOrDefault(false)
     }
 
     private fun listenPort(
         port: Int,
         deadlineMs: Long,
-        found: ConcurrentHashMap<String, DiscoveredBulb>
+        byIp: ConcurrentHashMap<String, DiscoveredBulb>
     ) {
         val socket = runCatching {
             DatagramSocket(null).apply {
@@ -67,8 +114,9 @@ object TuyaLanScanner {
                     sock.receive(packet)
                     val raw = packet.data.copyOfRange(0, packet.length)
                     val parsed = parseUdpAnnouncement(raw, packet.address.hostAddress ?: "")
-                    if (parsed != null) {
-                        found[parsed.deviceId] = parsed
+                    if (parsed != null && parsed.ip.isNotBlank()) {
+                        // UDP contains richer metadata (deviceId + exact protocol version), so overwrite TCP entry
+                        byIp[parsed.ip] = parsed
                     }
                 } catch (_: SocketTimeoutException) {
                     // Continue until deadline
@@ -81,13 +129,19 @@ object TuyaLanScanner {
 
     private fun listenAndProbePort7000(
         deadlineMs: Long,
-        found: ConcurrentHashMap<String, DiscoveredBulb>
+        byIp: ConcurrentHashMap<String, DiscoveredBulb>
     ) {
         val socket = runCatching {
             DatagramSocket(null).apply {
                 reuseAddress = true
                 broadcast = true
                 bind(InetSocketAddress(7000))
+                soTimeout = 400
+            }
+        }.getOrNull() ?: runCatching {
+            // If port 7000 is already bound by Smart Life, still send REQ_DEVINFO from an ephemeral port
+            DatagramSocket().apply {
+                broadcast = true
                 soTimeout = 400
             }
         }.getOrNull() ?: return
@@ -98,7 +152,7 @@ object TuyaLanScanner {
             val buf = ByteArray(2048)
 
             while (System.currentTimeMillis() < deadlineMs) {
-                if (System.currentTimeMillis() - lastProbeMs >= 1800L) {
+                if (System.currentTimeMillis() - lastProbeMs >= 2000L) {
                     sendV35DiscoveryBroadcast(sock)
                     lastProbeMs = System.currentTimeMillis()
                 }
@@ -107,8 +161,8 @@ object TuyaLanScanner {
                     sock.receive(packet)
                     val raw = packet.data.copyOfRange(0, packet.length)
                     val parsed = parseUdpAnnouncement(raw, packet.address.hostAddress ?: "")
-                    if (parsed != null) {
-                        found[parsed.deviceId] = parsed
+                    if (parsed != null && parsed.ip.isNotBlank()) {
+                        byIp[parsed.ip] = parsed
                     }
                 } catch (_: SocketTimeoutException) {
                     // Continue until deadline
@@ -172,7 +226,8 @@ object TuyaLanScanner {
             deviceId = deviceId,
             version = version,
             rawVersion = rawVersion,
-            productKey = productKey
+            productKey = productKey,
+            source = "UDP"
         )
     }
 
@@ -185,30 +240,30 @@ object TuyaLanScanner {
 
         return when (prefix) {
             TuyaConstants.PREFIX_6699 -> {
-                val frame = runCatching {
-                    TuyaFraming.unpack(raw, key = TuyaConstants.UDP_KEY, expectRetCode = true)
+                val noRet = runCatching {
+                    TuyaFraming.unpack(raw, key = TuyaConstants.UDP_KEY, expectRetCode = false)
                 }.getOrNull() ?: return null
-                if (!frame.integrityValid) return null
-                val text = frame.payload.toString(Charsets.UTF_8).trim()
-                if (text.startsWith("{")) text else {
-                    // Some v3.5 UDP broadcasts omit the 4-byte retcode
-                    val noRet = runCatching {
-                        TuyaFraming.unpack(raw, key = TuyaConstants.UDP_KEY, expectRetCode = false)
-                    }.getOrNull()
-                    noRet?.payload?.toString(Charsets.UTF_8)?.trim()?.takeIf { it.startsWith("{") }
-                }
+                if (!noRet.integrityValid) return null
+                val rawBytes = noRet.payload
+                val text = if (rawBytes.size > 4 && rawBytes[0] != '{'.code.toByte() && rawBytes[4] == '{'.code.toByte()) {
+                    rawBytes.copyOfRange(4, rawBytes.size).toString(Charsets.UTF_8)
+                } else {
+                    rawBytes.toString(Charsets.UTF_8)
+                }.trimEnd('\u0000').trim()
+                text.takeIf { it.startsWith("{") }
             }
             TuyaConstants.PREFIX_55AA -> {
                 val frame = runCatching {
                     TuyaFraming.unpack(raw, key = null, expectRetCode = true)
                 }.getOrNull() ?: return null
-                val plainCandidate = frame.payload.toString(Charsets.UTF_8).trim()
+                val plainCandidate = frame.payload.toString(Charsets.UTF_8).trimEnd('\u0000').trim()
                 if (plainCandidate.startsWith("{")) {
                     plainCandidate
                 } else {
                     runCatching {
                         TuyaCrypto.aesEcbDecrypt(TuyaConstants.UDP_KEY, frame.payload, unpad = true)
                             .toString(Charsets.UTF_8)
+                            .trimEnd('\u0000')
                             .trim()
                     }.getOrNull()?.takeIf { it.startsWith("{") }
                 }
@@ -223,10 +278,13 @@ object TuyaLanScanner {
             while (ifaces.hasMoreElements()) {
                 val iface = ifaces.nextElement()
                 if (!iface.isUp || iface.isLoopback) continue
+                // Prefer wlan interfaces over cellular/VPN interfaces
+                val name = iface.name.lowercase()
+                if (name.startsWith("rmnet") || name.startsWith("tun") || name.startsWith("ccmni")) continue
                 val addrs = iface.inetAddresses
                 while (addrs.hasMoreElements()) {
                     val addr = addrs.nextElement()
-                    if (addr is Inet4Address && !addr.isLoopbackAddress) {
+                    if (addr is Inet4Address && !addr.isLoopbackAddress && addr.isSiteLocalAddress) {
                         return addr.hostAddress
                     }
                 }

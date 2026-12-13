@@ -191,7 +191,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun scanLanForBulbs() {
-        setBusy(true, "Scanning local Wi-Fi (ports 6666, 6667, 7000)...")
+        setBusy(true, "Scanning Wi-Fi (UDP 6666/6667/7000 + TCP 6668)...")
         lifecycleScope.launch {
             val wifiManager = applicationContext.getSystemService(Context.WIFI_SERVICE) as? WifiManager
             val multicastLock = runCatching {
@@ -202,7 +202,7 @@ class MainActivity : AppCompatActivity() {
             }.getOrNull()
 
             val bulbs = try {
-                TuyaLanScanner.scan(durationMs = 4500L)
+                TuyaLanScanner.scan(durationMs = 6500L)
             } finally {
                 runCatching {
                     if (multicastLock?.isHeld == true) multicastLock.release()
@@ -212,7 +212,7 @@ class MainActivity : AppCompatActivity() {
             setBusy(false, null)
             if (bulbs.isEmpty()) {
                 binding.textStatusOutput.text =
-                    "No Tuya/Elgin bulbs discovered on Wi-Fi. Make sure your phone and bulb are on the same 2.4 GHz/LAN network, or enter the bulb IP manually."
+                    "No Tuya/Elgin bulbs discovered on Wi-Fi. Make sure your phone and bulb are on the same LAN (not guest Wi-Fi / VPN), or enter the bulb IP manually."
             } else {
                 showDiscoveredBulbsDialog(bulbs)
             }
@@ -221,7 +221,9 @@ class MainActivity : AppCompatActivity() {
 
     private fun showDiscoveredBulbsDialog(bulbs: List<DiscoveredBulb>) {
         val labels = bulbs.map { b ->
-            "${b.ip}  •  v${b.rawVersion}\nID: ${b.deviceId}"
+            val idLine = if (b.deviceId.isNotBlank()) "ID: ${b.deviceId}" else "Found on TCP:6668 (enter Device ID if v3.3)"
+            val verLabel = if (b.rawVersion == "auto") "Auto" else "v${b.rawVersion}"
+            "${b.ip}  •  $verLabel (${b.source})\n$idLine"
         }.toTypedArray()
 
         MaterialAlertDialogBuilder(this)
@@ -229,12 +231,14 @@ class MainActivity : AppCompatActivity() {
             .setItems(labels) { _, index ->
                 val chosen = bulbs[index]
                 binding.inputIp.setText(chosen.ip)
-                binding.inputDeviceId.setText(chosen.deviceId)
+                if (chosen.deviceId.isNotBlank()) {
+                    binding.inputDeviceId.setText(chosen.deviceId)
+                }
                 val protoLabel = protocolOptions.firstOrNull { it.second == chosen.version }?.first
                     ?: protocolOptions.first().first
                 binding.inputProtocol.setText(protoLabel, false)
                 binding.textStatusOutput.text =
-                    "Selected ${chosen.ip} (v${chosen.rawVersion}, ID ${chosen.deviceId}). Paste your 16-char Local Key and tap Toggle Now."
+                    "Selected ${chosen.ip} (${chosen.source}). Paste your 16-char Local Key and tap Toggle Now."
             }
             .setNegativeButton("Cancel", null)
             .show()
