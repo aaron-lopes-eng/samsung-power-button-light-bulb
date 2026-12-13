@@ -10,7 +10,8 @@ A minimal, zero-UI Android app for **Samsung Galaxy** phones (tested target: **G
   - **v3.4:** `0x000055AA` framing, 3-way session key negotiation, AES-128-ECB + HMAC-SHA256.
   - **v3.3:** `0x000055AA` framing, AES-128-ECB + CRC32 (including `device22` fallback).
   - **Auto mode:** Automatically detects your bulb's protocol (`3.5 → 3.4 → 3.3`), caches the working version for fast (~80–150 ms) toggles, and auto-detects the power DP (`20` for modern Elgin/Tuya RGBCW bulbs, or `1` for legacy devices).
-- **Built-in Wi-Fi LAN Scanner:** Listens on UDP ports `6666`, `6667`, and `7000` (with v3.5 `REQ_DEVINFO` broadcast) to auto-fill your bulb's IP, Device ID, and protocol version.
+- **Built-in Wi-Fi LAN Scanner:** Discovers Tuya/Elgin bulbs via UDP (`6666`, `6667`, `7000`) plus a parallel TCP port `6668` fallback (supports Android 17 `ACCESS_LOCAL_NETWORK`).
+- **Built-in Local Key Fetcher (No PC or Developer Account):** Tap **Get Key (QR)** in the app, enter your Tuya Smart / Smart Life User Code, confirm login via the auto-saved Gallery QR code, and your bulb's `localKey` fills automatically.
 - **Encrypted Local Key Storage:** Your 16-character Tuya `localKey` is encrypted at rest using Android Keystore (AES-256-GCM).
 - **Subtle Haptic Feedback:** Crisp single click when triggered, optional double buzz if the bulb is unreachable (e.g., away from home Wi-Fi).
 

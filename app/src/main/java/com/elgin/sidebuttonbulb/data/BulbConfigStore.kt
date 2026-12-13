@@ -103,6 +103,12 @@ class BulbConfigStore(context: Context) {
         prefs.edit().putString(KEY_LAST_STATUS, summary).apply()
     }
 
+    fun getTuyaUserCode(): String = prefs.getString(KEY_TUYA_USER_CODE, "") ?: ""
+
+    fun saveTuyaUserCode(userCode: String) {
+        prefs.edit().putString(KEY_TUYA_USER_CODE, userCode.trim()).apply()
+    }
+
     companion object {
         private const val PREFS_NAME = "side_button_bulb_prefs"
         private const val KEY_IP = "bulb_ip"
@@ -114,6 +120,7 @@ class BulbConfigStore(context: Context) {
         private const val KEY_SWITCH_DP_ID = "bulb_switch_dp_id"
         private const val KEY_HAPTICS = "haptics_enabled"
         private const val KEY_LAST_STATUS = "last_status_summary"
+        private const val KEY_TUYA_USER_CODE = "tuya_user_code"
     }
 }
 
