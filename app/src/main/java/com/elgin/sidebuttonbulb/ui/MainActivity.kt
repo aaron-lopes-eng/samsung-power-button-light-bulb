@@ -141,6 +141,10 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun bindActions() {
+        binding.btnOpenGuide.setOnClickListener {
+            startActivity(Intent(this, SetupGuideActivity::class.java))
+        }
+
         binding.btnOpenAssistantSettings.setOnClickListener {
             openDefaultAssistantSettings()
         }

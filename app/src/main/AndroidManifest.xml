@@ -32,6 +32,11 @@
             </intent-filter>
         </activity>
 
+        <activity
+            android:name=".ui.SetupGuideActivity"
+            android:exported="false"
+            android:label="Setup Guide" />
+
         <!-- Zero-UI fallback Activity for ACTION_ASSIST / Samsung Routines -->
         <activity
             android:name=".assistant.AssistTrampolineActivity"

@@ -1,92 +1,70 @@
 # Side Button Bulb
 
-A minimal, zero-UI Android app for **Samsung Galaxy** phones (tested target: **Galaxy S25 Ultra / Android 17 / One UI**) that maps a **long-press of the Side button (power button)** to instantly toggle an **Elgin Smart (Tuya)** bulb directly over your local Wi-Fi — **even with the screen off or locked, with zero UI flash and zero cloud dependency**.
+A minimal, zero-UI Android app for **Samsung Galaxy** phones (tested on **Galaxy S25 Ultra running Android 17 / One UI**) that turns a **long-press of the Side button (power button)** into an instant local Wi-Fi switch for **Elgin Smart / Tuya** bulbs — **even with the screen off or locked, with zero UI flash, zero PC required, and zero cloud dependency after setup**.
 
 ## Features
 
-- **Zero-UI Lock-Screen Execution:** Implements Android's `VoiceInteractionService` + `VoiceInteractionSession` (`supportsLaunchVoiceAssistFromKeyguard="true"`) with a transparent 0×0 window that hides immediately, plus a fallback `ACTION_ASSIST` trampoline and a Quick Settings tile.
+- **100% Phone-Only Setup + Built-In Setup Guide:** Discover your bulb on Wi-Fi and fetch its 16-character Tuya `localKey` right inside the app—no PC, no Python, and no Tuya IoT developer account needed. Tap **Setup Guide** in the app anytime for a live checklist.
+- **Zero-UI Lock-Screen Execution:** Implements Android's `VoiceInteractionService` + `VoiceInteractionSession` (`supportsLaunchVoiceAssistFromKeyguard="true"`) with an invisible 0×0 session window, a short partial wake lock for screen-off reliability, an `ACTION_ASSIST` fallback, and a bonus Quick Settings tile.
 - **Full Local Tuya Protocol Support (v3.3, v3.4, and v3.5):**
   - **v3.5:** `0x00006699` framing, 3-way session key negotiation, AES-128-GCM with 14-byte header AAD.
   - **v3.4:** `0x000055AA` framing, 3-way session key negotiation, AES-128-ECB + HMAC-SHA256.
   - **v3.3:** `0x000055AA` framing, AES-128-ECB + CRC32 (including `device22` fallback).
-  - **Auto mode:** Automatically detects your bulb's protocol (`3.5 → 3.4 → 3.3`), caches the working version for fast (~80–150 ms) toggles, and auto-detects the power DP (`20` for modern Elgin/Tuya RGBCW bulbs, or `1` for legacy devices).
-- **Built-in Wi-Fi LAN Scanner:** Discovers Tuya/Elgin bulbs via UDP (`6666`, `6667`, `7000`) plus a parallel TCP port `6668` fallback (supports Android 17 `ACCESS_LOCAL_NETWORK`).
-- **Built-in Local Key Fetcher (No PC or Developer Account):** Tap **Get Key (QR)** in the app, enter your Tuya Smart / Smart Life User Code, confirm login via the auto-saved Gallery QR code, and your bulb's `localKey` fills automatically.
-- **Encrypted Local Key Storage:** Your 16-character Tuya `localKey` is encrypted at rest using Android Keystore (AES-256-GCM).
-- **Subtle Haptic Feedback:** Crisp single click when triggered, optional double buzz if the bulb is unreachable (e.g., away from home Wi-Fi).
+  - **Auto mode:** Auto-detects the protocol (`3.5 → 3.4 → 3.3`), caches the working version for fast toggles, and auto-detects the power DP (`20` for modern Elgin/Tuya RGBCW bulbs, `1` for legacy switches).
+- **Android 17 Ready (`API 37`):** Properly declares and requests Android 17's `ACCESS_LOCAL_NETWORK` runtime permission for local `192.168.x.x` TCP/UDP discovery and control.
+- **Smart Wi-Fi Scanner:** Listens on Tuya UDP ports `6666`, `6667`, and `7000` (with v3.5 `REQ_DEVINFO` broadcast) **plus** a parallel `/24` TCP port `6668` fallback (works even if Tuya Smart / Smart Life is holding UDP port `6667` in the background).
+- **Built-In QR Local Key Fetcher:** Uses Tuya's official device-sharing QR login flow (`tuya-device-sharing-sdk` protocol), automatically saves the QR code to your Gallery for single-phone scanning, pulls your bulb's `local_key`, and deletes the temporary QR image when finished.
+- **Encrypted Local Key Storage:** Encrypts your 16-character `localKey` at rest using **Android Keystore (AES-256-GCM)**.
+- **Subtle Haptic Feedback:** Single crisp click on trigger, optional double buzz if the bulb is unreachable.
 
 ---
 
-## Step 1: Get Your Elgin Bulb's `localKey` (One-Time Setup)
+## Install
 
-Elgin Smart bulbs are Tuya devices. Once you extract the 16-character `localKey`, the app talks straight to the bulb over LAN forever—no cloud renewal needed.
+### Option 1: Download Prebuilt APK (Fastest)
+Download `SideButtonBulb-v1.0.0.apk` from [GitHub Releases](https://github.com/aaron-lopes-eng/samsung-power-button-light-bulb/releases/latest) and install it on your Galaxy phone (or via `adb install -r SideButtonBulb-v1.0.0.apk`).
 
-First, make sure your Elgin bulb is paired in the **Smart Life** app (if it's currently only in the Elgin Smart app, re-pair it in Smart Life).
+### Option 2: Build from Source
+Requires JDK 17+ (tested with JDK 21) and Android SDK Platform 37:
 
-### Option A (Recommended — No Developer Account Needed): Smart Life QR Login
-Uses Tuya's official `tuya-device-sharing-sdk` (the same QR-code login used by Home Assistant) via [tuya-local-key](https://github.com/vineetchoudhary/tuya-local-key):
-
-1. In the **Smart Life** app, find your **User Code**: **Me → ⚙ (Settings) → Account and Security → User Code**.
-2. Run **tuya-local-key** on your PC (either via Docker or Python):
-   - **With Docker:**
-     ```bash
-     docker run --rm -p 8000:8000 ghcr.io/vineetchoudhary/tuya-local-key:latest
-     ```
-     Then open [http://localhost:8000](http://localhost:8000).
-   - **Or with Python (no Docker):**
-     ```bash
-     git clone https://github.com/vineetchoudhary/tuya-local-key.git
-     cd tuya-local-key
-     pip install tuya-device-sharing-sdk "qrcode[pil]" cryptography tinytuya
-     python tuya_devices.py
-     ```
-3. Enter your Smart Life **User Code**, scan the generated QR code in **Smart Life** (**+** → **Scan** → **Confirm login**), and copy your bulb's 16-character **`local_key`** and **`id`**.
-
-### Option B: Tuya Developer Platform (`developer.tuya.com`)
-*(Note: the old `iot.tuya.com` domain is retired and times out — use `developer.tuya.com` instead.)*
-
-1. Create a free developer account at [developer.tuya.com](https://developer.tuya.com) → **Cloud → Development → Create Cloud Project** (choose **Smart Home** and the data center matching your region, e.g., **Western America** for Brazil).
-2. Link your **Smart Life** account under **Devices → Link App Account** (scan the QR code in Smart Life).
-3. On your PC, install [TinyTuya](https://github.com/jasonacox/tinytuya) and run the wizard:
-   ```bash
-   pip install tinytuya
-   python -m tinytuya wizard
-   ```
-4. Copy the bulb's **`local_key`** (16 characters) from the generated `devices.json`.
-
-*(Recommended)* Set a **DHCP static IP reservation** for your bulb in your Wi-Fi router so its LAN IP never changes.
-
----
-
-## Step 2: Build & Install on Galaxy S25 Ultra
-
-### Option A: Command Line (Windows PowerShell)
 ```powershell
-$env:JAVA_HOME = "C:\Users\aaron\AppData\Local\Java\jdk-21"
-.\gradlew.bat assembleDebug
-adb install -r app\build\outputs\apk\debug\app-debug.apk
+.\gradlew.bat assembleRelease
+adb install -r app\build\outputs\apk\release\app-release.apk
 ```
 
-### Option B: Android Studio
-Open this folder in Android Studio and click **Run** onto your Galaxy S25 Ultra.
-
 ---
 
-## Step 3: Configure the App & Samsung Side Button
+## Complete Setup (6 Steps — All on Your Phone)
 
-1. Open **Side Button Bulb** on your phone while connected to your home Wi-Fi.
-2. Tap **Scan Wi-Fi** to automatically find your Elgin bulb's IP, Device ID, and protocol version (or enter the IP manually).
-3. Paste your 16-character **Local Key** and tap **Toggle Now** to verify the bulb switches cleanly.
-4. Tap **Set as Default Assistant** and choose **Side Button Bulb**.
-5. On your Galaxy S25 Ultra, open:
-   **Settings → Advanced features → Side button → Long press → Digital assistant**
-6. Lock your phone and **long-press the Side button** — your Elgin light toggles instantly with zero screen flash.
+You can also view this live checklist inside the app by tapping **Setup Guide**.
+
+1. **Pair your bulb in Tuya Smart or Smart Life:**
+   Elgin Smart bulbs are Tuya devices. Ensure the bulb is paired in **Tuya Smart** or **Smart Life** on your home 2.4 GHz Wi-Fi. *(Tip: reserve a static DHCP IP for the bulb in your router so its LAN IP never changes.)*
+2. **Allow Local Network access (Android 17+):**
+   Open **Side Button Bulb** and allow the **Local Network** permission prompt so Android permits local `192.168.x.x` Wi-Fi traffic.
+3. **Discover your bulb on Wi-Fi:**
+   Tap **Scan Wi-Fi**. If one bulb is found, its LAN IP, Device ID, and protocol version (`3.5` / `3.4` / `3.3`) fill automatically.
+4. **Fetch your bulb's Local Key via QR:**
+   - In **Tuya Smart** or **Smart Life**, go to **Me → ⚙ (Settings) → Account and Security → User Code** and copy your User Code.
+   - Back in **Side Button Bulb**, tap **Get Key (QR)** and paste your User Code.
+   - The QR code is generated and **automatically saved to your Gallery** (`Pictures/SideButtonBulb`).
+   - Tap **Open Tuya Smart** (or **Open Smart Life**) → tap **+** → **Scan** → **Album** (top right) → select the QR image → tap **Confirm login**.
+   - Switch back to **Side Button Bulb** — your 16-character Local Key fills and saves automatically, and the temporary QR image is removed from Gallery.
+5. **Test toggling your bulb:**
+   Tap **Toggle Now** on the main screen to verify your light switches cleanly over local Wi-Fi.
+6. **Map the Samsung Side Button:**
+   - Tap **Set as Default Assistant** in the app and pick **Side Button Bulb**.
+   - On your Samsung Galaxy phone, open:
+     **Settings → Advanced features → Side button → Long press → Digital assistant**
+   - Lock your phone (even with the screen completely off) and **long-press the Side button** — your bulb toggles instantly with a subtle haptic click and zero screen flash.
+
+*(Bonus: Add the **Elgin Bulb** Quick Settings tile from your notification shade's Edit Tiles menu.)*
 
 ---
 
 ## Running Unit Tests
 
-The test suite includes unit tests for Tuya 3.3/3.4/3.5 framing, crypto, UDP discovery decryption, and end-to-end loopback TCP mock bulb servers for all three protocol versions:
+The JVM test suite verifies Tuya v3.3/v3.4/v3.5 framing, crypto, UDP discovery decryption, Tuya Cloud QR API cryptographic signing/AES-GCM parity, and end-to-end loopback TCP mock bulb servers for all three protocol versions:
 
 ```powershell
 .\gradlew.bat testDebugUnitTest
@@ -94,4 +72,4 @@ The test suite includes unit tests for Tuya 3.3/3.4/3.5 framing, crypto, UDP dis
 
 ## License
 
-MIT
+Proprietary — All Rights Reserved. Personal, non-commercial use of unmodified copies only; no modifications or commercial use permitted without prior written permission. See [LICENSE](LICENSE).
