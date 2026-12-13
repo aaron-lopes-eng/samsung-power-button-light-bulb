@@ -259,35 +259,53 @@ class MainActivity : AppCompatActivity() {
             }
 
             setBusy(false, null)
-            if (bulbs.isEmpty()) {
-                binding.textStatusOutput.text =
-                    "No Tuya/Elgin bulbs discovered on Wi-Fi. Make sure your phone and bulb are on the same LAN (not guest Wi-Fi / VPN), or enter the bulb IP manually."
-            } else {
-                showDiscoveredBulbsDialog(bulbs)
+            when {
+                bulbs.isEmpty() -> {
+                    binding.textStatusOutput.text =
+                        "No Tuya/Elgin bulbs discovered on Wi-Fi. Make sure your phone and bulb are on the same LAN (not guest Wi-Fi / VPN), or enter the bulb IP manually."
+                }
+                bulbs.size == 1 -> {
+                    applyDiscoveredBulb(bulbs.first())
+                }
+                else -> {
+                    showDiscoveredBulbsDialog(bulbs)
+                }
             }
         }
     }
 
+    private fun applyDiscoveredBulb(chosen: DiscoveredBulb) {
+        binding.inputIp.setText(chosen.ip)
+        binding.layoutIp.error = null
+        if (chosen.deviceId.isNotBlank()) {
+            binding.inputDeviceId.setText(chosen.deviceId)
+        }
+        val protoLabel = protocolOptions.firstOrNull { it.second == chosen.version }?.first
+            ?: protocolOptions.first().first
+        binding.inputProtocol.setText(protoLabel, false)
+
+        val verLabel = if (chosen.rawVersion == "auto") "Auto" else "v${chosen.rawVersion}"
+        val idPart = if (chosen.deviceId.isNotBlank()) ", ID ${chosen.deviceId}" else ""
+        binding.textStatusOutput.text =
+            "Found ${chosen.ip} ($verLabel, ${chosen.source}$idPart) — fields auto-filled! Paste your 16-char Local Key and tap Toggle Now."
+        showSnack("Auto-filled bulb ${chosen.ip} ($verLabel)")
+    }
+
     private fun showDiscoveredBulbsDialog(bulbs: List<DiscoveredBulb>) {
+        var selectedIndex = 0
         val labels = bulbs.map { b ->
-            val idLine = if (b.deviceId.isNotBlank()) "ID: ${b.deviceId}" else "Found on TCP:6668 (enter Device ID if v3.3)"
             val verLabel = if (b.rawVersion == "auto") "Auto" else "v${b.rawVersion}"
-            "${b.ip}  •  $verLabel (${b.source})\n$idLine"
+            val idSuffix = if (b.deviceId.isNotBlank()) " • ${b.deviceId.take(10)}…" else ""
+            "${b.ip} ($verLabel, ${b.source}$idSuffix)"
         }.toTypedArray()
 
         MaterialAlertDialogBuilder(this)
-            .setTitle("Discovered Tuya / Elgin Devices (${bulbs.size})")
-            .setItems(labels) { _, index ->
-                val chosen = bulbs[index]
-                binding.inputIp.setText(chosen.ip)
-                if (chosen.deviceId.isNotBlank()) {
-                    binding.inputDeviceId.setText(chosen.deviceId)
-                }
-                val protoLabel = protocolOptions.firstOrNull { it.second == chosen.version }?.first
-                    ?: protocolOptions.first().first
-                binding.inputProtocol.setText(protoLabel, false)
-                binding.textStatusOutput.text =
-                    "Selected ${chosen.ip} (${chosen.source}). Paste your 16-char Local Key and tap Toggle Now."
+            .setTitle("Select Tuya / Elgin Device (${bulbs.size})")
+            .setSingleChoiceItems(labels, 0) { _, which ->
+                selectedIndex = which
+            }
+            .setPositiveButton("Use Selected") { _, _ ->
+                applyDiscoveredBulb(bulbs[selectedIndex])
             }
             .setNegativeButton("Cancel", null)
             .show()
