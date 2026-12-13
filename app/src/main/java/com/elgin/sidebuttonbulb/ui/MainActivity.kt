@@ -1,0 +1,303 @@
+package com.elgin.sidebuttonbulb.ui
+
+import android.app.role.RoleManager
+import android.content.Context
+import android.content.Intent
+import android.net.wifi.WifiManager
+import android.os.Bundle
+import android.provider.Settings
+import android.widget.ArrayAdapter
+import androidx.appcompat.app.AppCompatActivity
+import androidx.core.view.isVisible
+import androidx.lifecycle.lifecycleScope
+import com.elgin.sidebuttonbulb.R
+import com.elgin.sidebuttonbulb.assistant.BulbToggleController
+import com.elgin.sidebuttonbulb.data.AppSettings
+import com.elgin.sidebuttonbulb.data.BulbConfigStore
+import com.elgin.sidebuttonbulb.databinding.ActivityMainBinding
+import com.elgin.sidebuttonbulb.tuya.DiscoveredBulb
+import com.elgin.sidebuttonbulb.tuya.TuyaLanScanner
+import com.elgin.sidebuttonbulb.tuya.TuyaLocalClient
+import com.elgin.sidebuttonbulb.tuya.TuyaProtocolVersion
+import com.google.android.material.dialog.MaterialAlertDialogBuilder
+import com.google.android.material.snackbar.Snackbar
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+class MainActivity : AppCompatActivity() {
+
+    private lateinit var binding: ActivityMainBinding
+    private lateinit var store: BulbConfigStore
+    private val tuyaClient = TuyaLocalClient(connectTimeoutMs = 2500, readTimeoutMs = 2500)
+
+    private val protocolOptions = listOf(
+        "Auto (3.5 → 3.4 → 3.3)" to TuyaProtocolVersion.AUTO,
+        "3.5 (AES-GCM)" to TuyaProtocolVersion.V3_5,
+        "3.4 (Session HMAC)" to TuyaProtocolVersion.V3_4,
+        "3.3 (Legacy ECB)" to TuyaProtocolVersion.V3_3
+    )
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        binding = ActivityMainBinding.inflate(layoutInflater)
+        setContentView(binding.root)
+
+        store = BulbConfigStore(this)
+        setupProtocolDropdown()
+        loadSettingsIntoForm()
+        bindActions()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        refreshAssistantStatus()
+        refreshLastStatusText()
+    }
+
+    private fun setupProtocolDropdown() {
+        val labels = protocolOptions.map { it.first }
+        val adapter = ArrayAdapter(this, android.R.layout.simple_list_item_1, labels)
+        binding.inputProtocol.setAdapter(adapter)
+    }
+
+    private fun loadSettingsIntoForm() {
+        val settings = store.load()
+        binding.inputIp.setText(settings.ip)
+        binding.inputDeviceId.setText(settings.deviceId)
+        binding.inputLocalKey.setText(settings.localKey)
+        binding.inputSwitchDp.setText(settings.switchDpId)
+        binding.switchHaptics.isChecked = settings.hapticsEnabled
+
+        val selectedLabel = protocolOptions.firstOrNull { it.second == settings.protocolVersion }?.first
+            ?: protocolOptions.first().first
+        binding.inputProtocol.setText(selectedLabel, false)
+        refreshLastStatusText()
+    }
+
+    private fun readSettingsFromForm(): AppSettings {
+        val protocolText = binding.inputProtocol.text?.toString().orEmpty()
+        val version = protocolOptions.firstOrNull { it.first == protocolText }?.second
+            ?: TuyaProtocolVersion.AUTO
+
+        return AppSettings(
+            ip = binding.inputIp.text?.toString().orEmpty().trim(),
+            deviceId = binding.inputDeviceId.text?.toString().orEmpty().trim(),
+            localKey = binding.inputLocalKey.text?.toString().orEmpty().trim(),
+            protocolVersion = version,
+            switchDpId = binding.inputSwitchDp.text?.toString().orEmpty().trim(),
+            hapticsEnabled = binding.switchHaptics.isChecked
+        )
+    }
+
+    private fun bindActions() {
+        binding.btnOpenAssistantSettings.setOnClickListener {
+            openDefaultAssistantSettings()
+        }
+
+        binding.btnScanLan.setOnClickListener {
+            scanLanForBulbs()
+        }
+
+        binding.btnSave.setOnClickListener {
+            val saved = saveForm()
+            if (saved != null) {
+                showSnack("Saved bulb settings")
+            }
+        }
+
+        binding.btnTestToggle.setOnClickListener {
+            val settings = saveForm() ?: return@setOnClickListener
+            runTestAction("Toggling bulb...") {
+                BulbToggleController.toggleConfiguredBulb(applicationContext, "Manual Test")
+                    .map { res ->
+                        val from = if (res.previousState) "ON" else "OFF"
+                        val to = if (res.newState) "ON" else "OFF"
+                        "Toggled $from → $to in ${res.elapsedMs} ms (v${res.protocolVersion.wireString}, DP ${res.dpId})"
+                    }
+                    .getOrThrow()
+            }
+        }
+
+        binding.btnTestOn.setOnClickListener {
+            val settings = saveForm() ?: return@setOnClickListener
+            runTestAction("Turning ON...") {
+                val res = tuyaClient.setPower(settings.toTuyaConfig(preferCachedVersion = false), true)
+                store.recordLastWorkingVersion(res.protocolVersion)
+                "Turned ON in ${res.elapsedMs} ms (v${res.protocolVersion.wireString}, DP ${res.dpId})"
+            }
+        }
+
+        binding.btnTestOff.setOnClickListener {
+            val settings = saveForm() ?: return@setOnClickListener
+            runTestAction("Turning OFF...") {
+                val res = tuyaClient.setPower(settings.toTuyaConfig(preferCachedVersion = false), false)
+                store.recordLastWorkingVersion(res.protocolVersion)
+                "Turned OFF in ${res.elapsedMs} ms (v${res.protocolVersion.wireString}, DP ${res.dpId})"
+            }
+        }
+
+        binding.btnReadStatus.setOnClickListener {
+            val settings = saveForm() ?: return@setOnClickListener
+            runTestAction("Reading bulb status...") {
+                val status = tuyaClient.queryStatus(settings.toTuyaConfig(preferCachedVersion = false))
+                store.recordLastWorkingVersion(status.protocolVersion)
+                val powerLabel = when (status.isOn) {
+                    true -> "ON"
+                    false -> "OFF"
+                    null -> "Unknown"
+                }
+                "Power: $powerLabel (DP ${status.detectedSwitchDpId ?: "?"}) • v${status.protocolVersion.wireString} • ${status.elapsedMs} ms\nAll DPs: ${status.dps}"
+            }
+        }
+    }
+
+    private fun saveForm(): AppSettings? {
+        val settings = readSettingsFromForm()
+        if (settings.ip.isBlank()) {
+            binding.layoutIp.error = "Enter your bulb's LAN IP (or tap Scan Wi-Fi)"
+            return null
+        } else {
+            binding.layoutIp.error = null
+        }
+
+        if (settings.localKey.length != 16) {
+            binding.layoutLocalKey.error = "Tuya localKey must be exactly 16 characters"
+            return null
+        } else {
+            binding.layoutLocalKey.error = null
+        }
+
+        store.save(settings)
+        return settings
+    }
+
+    private fun runTestAction(busyLabel: String, action: suspend () -> String) {
+        setBusy(true, busyLabel)
+        lifecycleScope.launch {
+            val outcome = runCatching {
+                withContext(Dispatchers.IO) { action() }
+            }
+            setBusy(false, null)
+            outcome.onSuccess { message ->
+                binding.textStatusOutput.text = message
+                store.recordLastStatus(message)
+            }.onFailure { err ->
+                val msg = "Error: ${err.message ?: err.javaClass.simpleName}"
+                binding.textStatusOutput.text = msg
+                store.recordLastStatus(msg)
+            }
+        }
+    }
+
+    private fun scanLanForBulbs() {
+        setBusy(true, "Scanning local Wi-Fi (ports 6666, 6667, 7000)...")
+        lifecycleScope.launch {
+            val wifiManager = applicationContext.getSystemService(Context.WIFI_SERVICE) as? WifiManager
+            val multicastLock = runCatching {
+                wifiManager?.createMulticastLock("SideButtonBulbScan")?.apply {
+                    setReferenceCounted(false)
+                    acquire()
+                }
+            }.getOrNull()
+
+            val bulbs = try {
+                TuyaLanScanner.scan(durationMs = 4500L)
+            } finally {
+                runCatching {
+                    if (multicastLock?.isHeld == true) multicastLock.release()
+                }
+            }
+
+            setBusy(false, null)
+            if (bulbs.isEmpty()) {
+                binding.textStatusOutput.text =
+                    "No Tuya/Elgin bulbs discovered on Wi-Fi. Make sure your phone and bulb are on the same 2.4 GHz/LAN network, or enter the bulb IP manually."
+            } else {
+                showDiscoveredBulbsDialog(bulbs)
+            }
+        }
+    }
+
+    private fun showDiscoveredBulbsDialog(bulbs: List<DiscoveredBulb>) {
+        val labels = bulbs.map { b ->
+            "${b.ip}  •  v${b.rawVersion}\nID: ${b.deviceId}"
+        }.toTypedArray()
+
+        MaterialAlertDialogBuilder(this)
+            .setTitle("Discovered Tuya / Elgin Devices (${bulbs.size})")
+            .setItems(labels) { _, index ->
+                val chosen = bulbs[index]
+                binding.inputIp.setText(chosen.ip)
+                binding.inputDeviceId.setText(chosen.deviceId)
+                val protoLabel = protocolOptions.firstOrNull { it.second == chosen.version }?.first
+                    ?: protocolOptions.first().first
+                binding.inputProtocol.setText(protoLabel, false)
+                binding.textStatusOutput.text =
+                    "Selected ${chosen.ip} (v${chosen.rawVersion}, ID ${chosen.deviceId}). Paste your 16-char Local Key and tap Toggle Now."
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
+    private fun setBusy(busy: Boolean, label: String?) {
+        binding.progressBar.isVisible = busy
+        binding.btnScanLan.isEnabled = !busy
+        binding.btnTestToggle.isEnabled = !busy
+        binding.btnTestOn.isEnabled = !busy
+        binding.btnTestOff.isEnabled = !busy
+        binding.btnReadStatus.isEnabled = !busy
+        if (label != null) {
+            binding.textStatusOutput.text = label
+        }
+    }
+
+    private fun refreshAssistantStatus() {
+        val isDefault = isDefaultDigitalAssistant()
+        if (isDefault) {
+            binding.textAssistantBadge.text = getString(R.string.assistant_status_active)
+            binding.textAssistantBadge.setTextColor(getColor(R.color.status_ok))
+        } else {
+            binding.textAssistantBadge.text = getString(R.string.assistant_status_inactive)
+            binding.textAssistantBadge.setTextColor(getColor(R.color.status_warn))
+        }
+    }
+
+    private fun refreshLastStatusText() {
+        val last = store.load().lastStatusSummary
+        if (last.isNotBlank()) {
+            binding.textStatusOutput.text = last
+        }
+    }
+
+    private fun isDefaultDigitalAssistant(): Boolean {
+        val roleHeld = runCatching {
+            val rm = getSystemService(RoleManager::class.java)
+            rm?.isRoleHeld(RoleManager.ROLE_ASSISTANT) == true
+        }.getOrDefault(false)
+        if (roleHeld) return true
+
+        val assistantSetting = runCatching {
+            Settings.Secure.getString(contentResolver, "assistant")
+        }.getOrNull()
+        return assistantSetting?.contains(packageName) == true
+    }
+
+    private fun openDefaultAssistantSettings() {
+        val intents = listOf(
+            Intent(Settings.ACTION_VOICE_INPUT_SETTINGS),
+            Intent(Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS)
+        )
+        for (intent in intents) {
+            if (intent.resolveActivity(packageManager) != null) {
+                startActivity(intent)
+                return
+            }
+        }
+        showSnack("Open Settings → Apps → Choose default apps → Digital assistant app")
+    }
+
+    private fun showSnack(message: String) {
+        Snackbar.make(binding.root, message, Snackbar.LENGTH_SHORT).show()
+    }
+}
