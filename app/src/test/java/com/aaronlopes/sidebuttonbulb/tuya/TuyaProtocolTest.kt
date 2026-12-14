@@ -187,7 +187,7 @@ class TuyaProtocolTest {
     fun wrongLocalKeyFailsCleanlyOnProtocol35() {
         val bulbState = AtomicBoolean(false)
         withMockBulbServer(TuyaProtocolVersion.V3_5, bulbState, dpId = "20") { port ->
-            val client = TuyaLocalClient(connectTimeoutMs = 1500, readTimeoutMs = 1500)
+            val client = TuyaLocalClient(connectTimeoutMs = 1500, readTimeoutMs = 1500, maxAttempts = 1)
             val cfg = TuyaDeviceConfig(
                 ip = "127.0.0.1",
                 deviceId = "eb_mock_35",
@@ -201,6 +201,59 @@ class TuyaProtocolTest {
             } catch (e: TuyaProtocolException) {
                 assertTrue(e.message!!.contains("3.5"))
             }
+        }
+    }
+
+    @Test
+    fun retryRecoversWhenFirstConnectionDrops() {
+        val bulbState = AtomicBoolean(false)
+        val server = ServerSocket(0, 5, InetAddress.getByName("127.0.0.1"))
+        val executor = Executors.newSingleThreadExecutor()
+        val running = AtomicBoolean(true)
+        var acceptedCount = 0
+
+        val future = executor.submit {
+            while (running.get()) {
+                val clientSock = try {
+                    server.accept()
+                } catch (_: Exception) {
+                    break
+                }
+                acceptedCount++
+                if (acceptedCount == 1) {
+                    // Simulate a sleeping bulb dropping the very first connection
+                    runCatching { clientSock.close() }
+                } else {
+                    clientSock.use { sock ->
+                        handleMockConnection(sock, TuyaProtocolVersion.V3_5, bulbState, "20")
+                    }
+                }
+            }
+        }
+
+        try {
+            val client = TuyaLocalClient(
+                connectTimeoutMs = 1500,
+                readTimeoutMs = 1500,
+                maxAttempts = 2,
+                retryDelayMs = 50L
+            )
+            val cfg = TuyaDeviceConfig(
+                ip = "127.0.0.1",
+                deviceId = "eb_mock_retry",
+                localKey = testKeyStr,
+                version = TuyaProtocolVersion.V3_5,
+                port = server.localPort
+            )
+            val result = client.toggle(cfg)
+            assertTrue(result.newState)
+            assertTrue(bulbState.get())
+            assertEquals(2, acceptedCount)
+        } finally {
+            running.set(false)
+            runCatching { server.close() }
+            future.cancel(true)
+            executor.shutdownNow()
         }
     }
 

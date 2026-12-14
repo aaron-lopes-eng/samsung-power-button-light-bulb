@@ -13,6 +13,7 @@ import android.net.wifi.WifiManager
 import android.os.Build
 import android.os.Bundle
 import android.os.Environment
+import android.os.PowerManager
 import android.provider.MediaStore
 import android.provider.Settings
 import android.view.Gravity
@@ -54,7 +55,7 @@ class MainActivity : AppCompatActivity() {
 
     private lateinit var binding: ActivityMainBinding
     private lateinit var store: BulbConfigStore
-    private val tuyaClient = TuyaLocalClient(connectTimeoutMs = 3000, readTimeoutMs = 3000)
+    private lateinit var tuyaClient: TuyaLocalClient
     private var pendingLanAction: (() -> Unit)? = null
     private var qrPollingJob: Job? = null
 
@@ -85,6 +86,7 @@ class MainActivity : AppCompatActivity() {
         setContentView(binding.root)
 
         store = BulbConfigStore(this)
+        tuyaClient = BulbToggleController.createWifiBoundClient(this)
         setupProtocolDropdown()
         loadSettingsIntoForm()
         bindActions()
@@ -97,6 +99,7 @@ class MainActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         refreshAssistantStatus()
+        refreshBatteryStatus()
         refreshLastStatusText()
     }
 
@@ -147,6 +150,10 @@ class MainActivity : AppCompatActivity() {
 
         binding.btnOpenAssistantSettings.setOnClickListener {
             openDefaultAssistantSettings()
+        }
+
+        binding.btnBatterySettings.setOnClickListener {
+            openBatteryOptimizationSettings()
         }
 
         binding.btnScanLan.setOnClickListener {
@@ -631,6 +638,35 @@ class MainActivity : AppCompatActivity() {
         } else {
             binding.textAssistantBadge.text = getString(R.string.assistant_status_inactive)
             binding.textAssistantBadge.setTextColor(getColor(R.color.status_warn))
+        }
+    }
+
+    private fun refreshBatteryStatus() {
+        val pm = getSystemService(Context.POWER_SERVICE) as? PowerManager
+        val unrestricted = pm?.isIgnoringBatteryOptimizations(packageName) == true
+        if (unrestricted) {
+            binding.textBatteryBadge.text = "Background Battery: Unrestricted ✓"
+            binding.textBatteryBadge.setTextColor(getColor(R.color.status_ok))
+        } else {
+            binding.textBatteryBadge.text =
+                "Background Battery: Restricted — set Battery → Unrestricted for reliable idle lock-screen triggers"
+            binding.textBatteryBadge.setTextColor(getColor(R.color.status_warn))
+        }
+    }
+
+    private fun openBatteryOptimizationSettings() {
+        val appDetails = Intent(
+            Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+            Uri.fromParts("package", packageName, null)
+        )
+        if (appDetails.resolveActivity(packageManager) != null) {
+            startActivity(appDetails)
+            showSnack("Tap Battery → Unrestricted")
+            return
+        }
+        val fallback = Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
+        if (fallback.resolveActivity(packageManager) != null) {
+            startActivity(fallback)
         }
     }
 

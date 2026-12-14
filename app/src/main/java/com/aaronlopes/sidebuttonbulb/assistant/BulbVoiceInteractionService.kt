@@ -11,7 +11,9 @@ import android.service.voice.VoiceInteractionSessionService
 import android.speech.RecognitionService
 import android.view.View
 import android.view.WindowManager
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * Registers this app as a full Android Digital Assistant so Samsung Galaxy's
@@ -50,15 +52,17 @@ class BulbVoiceInteractionSession(context: Context) : VoiceInteractionSession(co
 
     override fun onShow(args: Bundle?, showFlags: Int) {
         super.onShow(args, showFlags)
-        // Hide the invisible window immediately so zero UI ever flashes on the lock screen,
-        // then wait for the local TCP toggle to finish before calling finish() so Android 17
-        // keeps our network priority active while the screen is off/locked.
-        hide()
+        // Keep the invisible 0x0 session showing until the local TCP toggle completes so
+        // Android 17 / One UI keeps this UID in visible foreground state (preventing Doze /
+        // idle firewall packet drops), then hide() and finish() cleanly on the Main thread.
         BulbToggleController.appScope.launch {
             try {
                 BulbToggleController.toggleConfiguredBulb(context, "Side Button")
             } finally {
-                runCatching { finish() }
+                withContext(Dispatchers.Main) {
+                    runCatching { hide() }
+                    runCatching { finish() }
+                }
             }
         }
     }

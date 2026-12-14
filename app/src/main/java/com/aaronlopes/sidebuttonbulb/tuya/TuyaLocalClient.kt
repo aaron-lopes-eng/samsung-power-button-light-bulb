@@ -38,24 +38,29 @@ class TuyaProtocolException(message: String, cause: Throwable? = null) : IOExcep
  */
 class TuyaLocalClient(
     private val connectTimeoutMs: Int = 2500,
-    private val readTimeoutMs: Int = 2500
+    private val readTimeoutMs: Int = 2500,
+    private val maxAttempts: Int = 2,
+    private val retryDelayMs: Long = 250L,
+    private val socketFactory: () -> Socket = { Socket() }
 ) {
     fun toggle(config: TuyaDeviceConfig): ToggleResult {
         validateConfig(config)
         val startMs = System.currentTimeMillis()
         return executeWithVersionFallback(config) { version ->
-            openSession(config, version).use { session ->
-                val dps = session.queryDps()
-                val (dpId, currentState) = resolveSwitchState(dps, config.switchDpId)
-                val targetState = !currentState
-                session.setDp(dpId, targetState)
-                ToggleResult(
-                    previousState = currentState,
-                    newState = targetState,
-                    dpId = dpId,
-                    protocolVersion = version,
-                    elapsedMs = System.currentTimeMillis() - startMs
-                )
+            withRetry { attempt ->
+                openSession(config, version, attempt).use { session ->
+                    val dps = session.queryDps()
+                    val (dpId, currentState) = resolveSwitchState(dps, config.switchDpId)
+                    val targetState = !currentState
+                    session.setDp(dpId, targetState)
+                    ToggleResult(
+                        previousState = currentState,
+                        newState = targetState,
+                        dpId = dpId,
+                        protocolVersion = version,
+                        elapsedMs = System.currentTimeMillis() - startMs
+                    )
+                }
             }
         }
     }
@@ -64,21 +69,23 @@ class TuyaLocalClient(
         validateConfig(config)
         val startMs = System.currentTimeMillis()
         return executeWithVersionFallback(config) { version ->
-            openSession(config, version).use { session ->
-                val dpId = if (config.switchDpId.isNotBlank()) {
-                    config.switchDpId.trim()
-                } else {
-                    val dps = session.queryDps()
-                    resolveSwitchState(dps, "").first
+            withRetry { attempt ->
+                openSession(config, version, attempt).use { session ->
+                    val dpId = if (config.switchDpId.isNotBlank()) {
+                        config.switchDpId.trim()
+                    } else {
+                        val dps = session.queryDps()
+                        resolveSwitchState(dps, "").first
+                    }
+                    session.setDp(dpId, on)
+                    ToggleResult(
+                        previousState = !on,
+                        newState = on,
+                        dpId = dpId,
+                        protocolVersion = version,
+                        elapsedMs = System.currentTimeMillis() - startMs
+                    )
                 }
-                session.setDp(dpId, on)
-                ToggleResult(
-                    previousState = !on,
-                    newState = on,
-                    dpId = dpId,
-                    protocolVersion = version,
-                    elapsedMs = System.currentTimeMillis() - startMs
-                )
             }
         }
     }
@@ -87,18 +94,42 @@ class TuyaLocalClient(
         validateConfig(config)
         val startMs = System.currentTimeMillis()
         return executeWithVersionFallback(config) { version ->
-            openSession(config, version).use { session ->
-                val dps = session.queryDps()
-                val preferred = resolveSwitchStateOrNull(dps, config.switchDpId)
-                StatusResult(
-                    dps = dps,
-                    detectedSwitchDpId = preferred?.first,
-                    isOn = preferred?.second,
-                    protocolVersion = version,
-                    elapsedMs = System.currentTimeMillis() - startMs
-                )
+            withRetry { attempt ->
+                openSession(config, version, attempt).use { session ->
+                    val dps = session.queryDps()
+                    val preferred = resolveSwitchStateOrNull(dps, config.switchDpId)
+                    StatusResult(
+                        dps = dps,
+                        detectedSwitchDpId = preferred?.first,
+                        isOn = preferred?.second,
+                        protocolVersion = version,
+                        elapsedMs = System.currentTimeMillis() - startMs
+                    )
+                }
             }
         }
+    }
+
+    private fun <T> withRetry(block: (attempt: Int) -> T): T {
+        val attempts = maxAttempts.coerceAtLeast(1)
+        var lastError: Exception? = null
+        for (attempt in 1..attempts) {
+            try {
+                return block(attempt)
+            } catch (e: Exception) {
+                lastError = e
+                // Do not retry authentication/key mismatch errors
+                if (e is TuyaProtocolException &&
+                    e.message?.contains("Local key mismatch", ignoreCase = true) == true
+                ) {
+                    throw e
+                }
+                if (attempt < attempts && retryDelayMs > 0L) {
+                    runCatching { Thread.sleep(retryDelayMs) }
+                }
+            }
+        }
+        throw lastError!!
     }
 
     private fun validateConfig(config: TuyaDeviceConfig) {
@@ -134,12 +165,17 @@ class TuyaLocalClient(
         throw TuyaProtocolException("Bulb request failed (${errors.joinToString("; ")})")
     }
 
-    private fun openSession(config: TuyaDeviceConfig, version: TuyaProtocolVersion): TuyaTcpSession {
-        val socket = Socket()
+    private fun openSession(
+        config: TuyaDeviceConfig,
+        version: TuyaProtocolVersion,
+        attempt: Int
+    ): TuyaTcpSession {
+        val socket = socketFactory()
+        val effectiveConnectTimeout = if (attempt > 1) connectTimeoutMs + 1000 else connectTimeoutMs
         try {
             socket.tcpNoDelay = true
             socket.soTimeout = readTimeoutMs
-            socket.connect(InetSocketAddress(config.ip.trim(), config.port), connectTimeoutMs)
+            socket.connect(InetSocketAddress(config.ip.trim(), config.port), effectiveConnectTimeout)
             val session = TuyaTcpSession(socket, config, version)
             if (version == TuyaProtocolVersion.V3_4 || version == TuyaProtocolVersion.V3_5) {
                 session.negotiateSessionKey()
